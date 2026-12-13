@@ -1,5 +1,5 @@
 // Keeps the page, the robot and the 3D library on the phone so the app opens fast and works offline.
-const CACHE = 'mecha-hangar-v1';
+const CACHE = 'mecha-hangar-v2';
 const CORE = ['./', './index.html', './robot.json', './manifest.webmanifest', './icon-192.png', './icon-512.png'];
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(CACHE).then(c => c.addAll(CORE)).then(() => self.skipWaiting()));

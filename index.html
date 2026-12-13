@@ -38,6 +38,8 @@ button{font:inherit;color:var(--ink);cursor:pointer;-webkit-tap-highlight-color:
 #bJump{width:70px;height:70px;right:8px;bottom:104px}
 #bDown{width:58px;height:58px;right:92px;bottom:96px}
 #bDash{width:64px;height:64px;right:170px;bottom:86px}
+#bDash.charge{background:conic-gradient(rgba(62,230,255,.6) calc(var(--p,0)*1turn),var(--panel) 0)}
+#bDash.lock{background:rgba(62,230,255,.5);border-color:var(--ac);box-shadow:0 0 16px rgba(62,230,255,.7)}
 #bDown[hidden]{display:none}
 #joy{position:absolute;left:0;top:0;width:128px;height:128px;margin:-64px 0 0 -64px;border-radius:50%;border:2px solid var(--line);background:rgba(8,16,32,.35);opacity:.0;transition:opacity .2s}
 #joy.idle{opacity:.55}#joy.act{opacity:1}
@@ -82,7 +84,7 @@ html.app #rotate.show{display:grid}
   <div id="help" hidden>
     <h2>操作方法</h2>
     <h3>スマホ</h3>
-    <ul><li>画面の左側をなぞる: 移動（大きく倒すと走る）</li><li>右側のボタン: 射撃（長押しで連射）・斬撃・ジャンプ／上昇・下降・走る／ブースト</li><li>右上のボタン: 変形</li><li>空いている所をドラッグ: カメラを360度回転</li><li>2本指でピンチイン／アウト: ズーム</li></ul>
+    <ul><li>画面の左側をなぞる: 移動（大きく倒すと走る）</li><li>右側のボタン: 射撃（長押しで連射）・斬撃・ジャンプ／上昇・下降・走る／ブースト</li><li>走る／ブーストを1秒長押しして離す: そのままダッシュが続く（止まる・もう一度押す・変形で元に戻る）</li><li>右上のボタン: 変形</li><li>空いている所をドラッグ: カメラを360度回転</li><li>2本指でピンチイン／アウト: ズーム</li></ul>
     <h3>パソコン</h3>
     <ul><li><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd> か矢印キー: 移動</li><li><kbd>Shift</kbd>: 走る（空中では高速飛行）</li><li><kbd>Space</kbd>: ジャンプ（空中では上昇）</li><li><kbd>C</kbd>: 下降</li><li><kbd>J</kbd>: 射撃（押し続けると連射）　<kbd>K</kbd>: 斬撃</li><li><kbd>F</kbd>: 変形</li><li>ドラッグ: カメラ回転　ホイール: ズーム</li></ul>
     <button class="close" id="helpClose">閉じる</button>
@@ -257,7 +259,23 @@ bindBtn('bShoot', () => held.shoot = 1, () => held.shoot = 0);
 bindBtn('bSlash', () => edge.slash = 1);
 bindBtn('bJump', () => { edge.jump = 1; held.up = 1; }, () => held.up = 0);
 bindBtn('bDown', () => held.down = 1, () => held.down = 0);
-bindBtn('bDash', () => held.dash = 1, () => held.dash = 0);
+// dash: hold = dash while held; hold 1 s then let go = dash stays on (one finger is enough on a phone)
+const DASH_LOCK_T = 1.0, dashLock = { on: 0, holding: 0, t0: 0, tap: 0, idle: 0, moved: 0 };
+function endDashLock() {
+  if (!dashLock.on) return;
+  dashLock.on = 0; held.dash = 0; $('bDash').classList.remove('lock');
+}
+bindBtn('bDash', () => {
+  if (dashLock.on) { endDashLock(); dashLock.tap = 1; toast('ダッシュ終了'); return; }
+  held.dash = 1; dashLock.holding = 1; dashLock.t0 = performance.now();
+}, () => {
+  if (dashLock.tap) { dashLock.tap = 0; return; }
+  if (!dashLock.holding) return;
+  dashLock.holding = 0;
+  const el = $('bDash'); el.classList.remove('charge'); el.style.removeProperty('--p');
+  if ((performance.now() - dashLock.t0) / 1000 >= DASH_LOCK_T) { dashLock.on = 1; dashLock.idle = 0; dashLock.moved = 0; el.classList.add('lock'); toast('ダッシュ継続中'); }
+  else { held.dash = 0; el.classList.remove('lock'); }
+});
 bindBtn('tfBtn', () => edge.tf = 1);
 $('helpBtn').addEventListener('click', () => $('help').hidden = !$('help').hidden);
 $('helpClose').addEventListener('click', () => $('help').hidden = true);
@@ -578,6 +596,7 @@ function nearestTarget(from, dirH, maxD, cosMin) {
 }
 
 function startTransform() {
+  endDashLock();
   if (S.tfDir === 0) S.tfDir = S.form === 'ground' ? 1 : -1; else S.tfDir *= -1;
   S.slashT = -1;
   if (S.tfDir > 0) { S.form = 'air'; S.onGround = false; S.liftTo = Math.max(S.pos.y + 2.8, 3.0); toast('空中形態へ変形'); }
@@ -591,6 +610,14 @@ function update(dt) {
   let mag = Math.hypot(mx, my); if (mag > 1) { mx /= mag; my /= mag; mag = 1; }
   let touchMag = 0;
   if (joy.id !== null) { mx = joy.x; my = joy.y; touchMag = mag = Math.min(1, Math.hypot(mx, my)); if (mag < 0.12) { mx = my = 0; mag = 0; } }
+  if (dashLock.holding) {
+    const p = clamp((performance.now() - dashLock.t0) / 1000 / DASH_LOCK_T, 0, 1), el = $('bDash');
+    el.style.setProperty('--p', p); el.classList.toggle('charge', p < 1); el.classList.toggle('lock', p >= 1);
+  }
+  if (dashLock.on) {   // back to normal once the robot stops being steered (time to move the finger to the stick first)
+    if (mag > 0) { dashLock.moved = 1; dashLock.idle = 0; } else dashLock.idle += dt;
+    if (dashLock.idle > (dashLock.moved ? 0.35 : 3)) endDashLock();
+  }
   const dash = held.dash || K('ShiftLeft', 'ShiftRight');
   const shootHeld = held.shoot || K('KeyJ', 'KeyZ');
   const up = held.up || K('Space'), down = held.down || K('KeyC', 'ControlLeft');
