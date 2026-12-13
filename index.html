@@ -5,6 +5,14 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
 <title>変形ロボット スカイレイド</title>
 <meta name="claude:search" content="A playable 3D page for a low-poly transforming robot built in Blender. The robot walks, runs and jumps in ground form, then transforms into a winged flight form that can hover or boost at high speed, and it fires a rifle and swings a beam blade at floating crystal targets. Drag to orbit the camera 360 degrees, pinch or scroll to zoom, and control it with an on-screen joystick and buttons on phones or the keyboard on a computer. Like a small mecha action game.">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#0b1730">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="SKYRAID-02">
+<link rel="icon" href="icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="icon-192.png">
 <style>
 :root{color-scheme:dark;--ac:#3ee6ff;--ink:#eef6ff;--panel:rgba(8,16,32,.62);--line:rgba(120,220,255,.35)}
 *{box-sizing:border-box;min-width:0}
@@ -48,12 +56,19 @@ button{font:inherit;color:var(--ink);cursor:pointer;-webkit-tap-highlight-color:
 #toast{position:absolute;left:50%;top:calc(62px + env(safe-area-inset-top));transform:translateX(-50%);background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:6px 14px;font-weight:700;opacity:0;transition:opacity .3s}
 @media (max-width:520px){#pad{transform:scale(.88);transform-origin:100% 100%}#tfBtn{padding:10px 14px;font-size:15px}}
 @media (prefers-reduced-motion:reduce){.b{transition:none}}
+#installBtn{background:linear-gradient(180deg,rgba(62,230,255,.32),rgba(20,90,160,.55));border:1px solid var(--ac);border-radius:999px;padding:6px 12px;font-weight:800;font-size:14px}
+#installBtn[hidden]{display:none}
+#rotate{position:fixed;inset:0;z-index:9;display:none;place-items:center;text-align:center;background:#081226;color:var(--ink);padding:24px;pointer-events:auto}
+#rotate .ph{width:54px;height:90px;border:3px solid var(--ac);border-radius:10px;margin:0 auto 14px;animation:turn 1.8s ease-in-out infinite}
+@keyframes turn{0%,20%{transform:rotate(0)}60%,100%{transform:rotate(-90deg)}}
+html.app #rotate.show{display:grid}
 </style>
 </head>
 <body>
 <div id="load"><div class="in"><h1>SKYRAID-02</h1><p>変形ロボットを読み込み中…</p><div id="bar"><i></i></div><div id="pct">0 KB</div></div></div>
+<div id="rotate"><div><div class="ph"></div><b>スマホを横にしてね</b><br><span style="opacity:.75;font-size:13px">このアプリは横画面で遊びます</span></div></div>
 <div id="ui">
-  <div id="hud"><span class="chip" id="form">地上形態</span><span class="chip" id="score">撃破 0</span><button id="helpBtn" aria-label="操作方法">?</button><span class="chip" id="fps">-- fps</span></div>
+  <div id="hud"><span class="chip" id="form">地上形態</span><span class="chip" id="score">撃破 0</span><button id="helpBtn" aria-label="操作方法">?</button><button id="installBtn" hidden>アプリにする</button><span class="chip" id="fps">-- fps</span></div>
   <div id="toast"></div>
   <button id="tfBtn">空中形態へ変形</button>
   <div id="joy"><div id="knob"></div></div>
@@ -73,6 +88,64 @@ button{font:inherit;color:var(--ink);cursor:pointer;-webkit-tap-highlight-color:
     <button class="close" id="helpClose">閉じる</button>
   </div>
 </div>
+<script>
+// ---- installable app: fullscreen + always landscape ----
+(function () {
+  var html = document.documentElement;
+  var mq = function (m) { return matchMedia('(display-mode: ' + m + ')').matches; };
+  var isApp = mq('fullscreen') || mq('standalone') || navigator.standalone === true || /[?&]app=1/.test(location.search);
+  if (isApp) html.classList.add('app');
+  function lock() {
+    var o = screen.orientation;
+    if (o && o.lock) o.lock('landscape').catch(function () {});
+  }
+  function goFull() {
+    var d = document, el = d.documentElement;
+    if (!(d.fullscreenElement || d.webkitFullscreenElement)) {
+      var f = el.requestFullscreen || el.webkitRequestFullscreen;
+      if (f) { try { var p = f.call(el, { navigationUI: 'hide' }); if (p && p.then) p.then(lock, function () {}); } catch (e) {} }
+    }
+    lock();
+  }
+  function checkRotate() {
+    var portrait = innerHeight > innerWidth;
+    var el = document.getElementById('rotate');
+    if (el) el.classList.toggle('show', isApp && portrait);
+    if (isApp && portrait) lock();
+  }
+  if (isApp) {
+    lock();
+    // a tap is needed before the browser allows fullscreen; the first touch anywhere does it
+    ['pointerup', 'touchend', 'mousedown', 'keydown'].forEach(function (t) { addEventListener(t, goFull, { capture: true, passive: true }); });
+    document.addEventListener('fullscreenchange', lock);
+    document.addEventListener('visibilitychange', function () { if (!document.hidden) lock(); });
+    if (screen.orientation) screen.orientation.addEventListener('change', checkRotate);
+    addEventListener('resize', checkRotate);
+    addEventListener('DOMContentLoaded', checkRotate);
+    checkRotate();
+  }
+  // "アプリにする" button: shown when Chrome offers to install
+  var deferred = null;
+  addEventListener('beforeinstallprompt', function (e) {
+    e.preventDefault(); deferred = e;
+    var b = document.getElementById('installBtn'); if (b) b.hidden = false;
+  });
+  addEventListener('appinstalled', function () {
+    var b = document.getElementById('installBtn'); if (b) b.hidden = true; deferred = null;
+  });
+  addEventListener('DOMContentLoaded', function () {
+    var b = document.getElementById('installBtn');
+    if (b) b.addEventListener('click', function () {
+      if (!deferred) return;
+      deferred.prompt();
+      deferred.userChoice.then(function () { deferred = null; b.hidden = true; });
+    });
+  });
+  if ('serviceWorker' in navigator) {
+    addEventListener('load', function () { navigator.serviceWorker.register('sw.js').catch(function () {}); });
+  }
+})();
+</script>
 <script type="importmap">{"imports":{"three":"https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js","three/addons/":"https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"}}</script>
 <script type="module">
 import * as THREE from 'three';
